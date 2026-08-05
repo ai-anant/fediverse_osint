@@ -3,6 +3,7 @@ import argparse
 import requests
 import validators
 from urllib.parse import urlparse
+import io
 import json
 from datetime import timedelta, datetime
 import time
@@ -146,6 +147,51 @@ def fetch_user_data(url, req_type):
     return r.json()
 
 
+def check_image_metadata(img_url, label="Image"):
+    """Download an image and report any EXIF metadata (requires Pillow).
+
+    Fails gracefully when Pillow is not installed or the download fails,
+    so the main profile-details flow is never interrupted.
+    """
+    try:
+        from PIL import Image
+        from PIL.ExifTags import TAGS
+    except ImportError:
+        print("[-] " + label + " metadata check skipped (install Pillow: pip install Pillow)")
+        return
+    try:
+        r = requests.get(img_url, headers=headers, timeout=5)
+        if r.status_code != 200:
+            print("[-] " + label + " download failed: HTTP " + str(r.status_code))
+            return
+        img = Image.open(io.BytesIO(r.content))
+        exif = img.getexif()
+        if not exif:
+            print("[+] " + label + " has no EXIF metadata")
+            return
+        interesting = ("Make", "Model", "Software", "DateTime", "Artist",
+                       "Copyright", "ImageDescription", "GPSInfo")
+        found = []
+        for tag_id, value in exif.items():
+            tag = TAGS.get(tag_id, tag_id)
+            if tag in interesting:
+                found.append("{}: {}".format(tag, value))
+        try:
+            gps = exif.get_ifd(0x8825)  # GPSInfo IFD
+            if gps:
+                found.append("GPS info present: " + str(dict(gps)))
+        except KeyError:
+            pass
+        if not found:
+            print("[+] " + label + " has no interesting EXIF metadata")
+            return
+        print("[+] " + label + " EXIF metadata found:")
+        for line in found:
+            print("    - " + line)
+    except Exception as e:
+        print("[-] " + label + " metadata check failed: " + str(e))
+
+
 def fetch_user_details(username, domain):
     """Extracting user details from webfinger output"""
     # TODO: below request should be calling check_user and receive response
@@ -167,10 +213,27 @@ def fetch_user_details(username, domain):
                     print("[+] Summary: " + str(udata["summary"]))
                 if "preferredUsername" in udata:
                     print("[+] Preferred Username: " + udata["preferredUsername"])
+                if "url" in udata:
+                    print("[+] Profile URL: " + udata["url"])
                 if "attachment" in udata:
                     for x in udata["attachment"]:
-                        print(re.findall(r'https?://(?:[-\w.]|(?:%[\da-fA-F]{2}))+',
-                                         x["value"]))
+                        name = x.get("name", "")
+                        urls = re.findall(r'https?://(?:[-\w.]|(?:%[\da-fA-F]{2}))+',
+                                          x.get("value", ""))
+                        status = "verified" if x.get("verified_at") else "unverified"
+                        print("[+] Field: " + name + " " + str(urls) + " [" + status + "]")
+                if "icon" in udata:
+                    icon = udata["icon"]
+                    avatar_url = icon if isinstance(icon, str) else icon.get("url", "")
+                    print("[+] Avatar: " + avatar_url)
+                    if avatar_url:
+                        check_image_metadata(avatar_url, "Avatar")
+                if "image" in udata:
+                    header = udata["image"]
+                    header_url = header if isinstance(header, str) else header.get("url", "")
+                    print("[+] Header image: " + header_url)
+                    if header_url:
+                        check_image_metadata(header_url, "Header image")
                 print("[✅] ====== Details End =======")
 
 
