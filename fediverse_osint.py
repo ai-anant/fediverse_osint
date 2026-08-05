@@ -234,6 +234,9 @@ def main():
     parser.add_argument("-u", "--update", help="Update list of nodes from fediverse.party",
                         required=False,
                         action='store_true')
+    parser.add_argument("-f", "--force", help="Force nodes.json update ignoring age check",
+                        required=False,
+                        action='store_true')
     args = parser.parse_args()
     if args.input:
         inp = args.input
@@ -252,8 +255,9 @@ def main():
             print("[⛔️] Not a fediverse entity")
     elif args.update:
         print("[-] lets check if update is needed: new file to be fetched if last update > 6 hours older")
-        if is_file_older_than("nodes.json", timedelta(hours=10)):
-            node_list = requests.get(nodelist_url, headers=headers, timeout=2)
+        # --force bypasses the age check so CI/automation can always refresh the list
+        if args.force or is_file_older_than("nodes.json", timedelta(hours=10)):
+            node_list = requests.get(nodelist_url, headers=headers, timeout=30)
             if node_list.status_code == 200:
                 open('nodes.json', 'wb').write(node_list.content)
                 print("[🟢] Nodes.json File Updated")
