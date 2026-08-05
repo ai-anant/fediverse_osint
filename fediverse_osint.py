@@ -248,6 +248,14 @@ def main():
                 fetch_user_details(username, domain)
             else:
                 print("[❌] User Doesnt Exists")
+        elif username and check_user(username, domain):
+            # nodeinfo is not exposed (or not at the standard path) but the
+            # webfinger endpoint responds - some fediverse implementations
+            # (e.g. certain WordPress/ActivityPub setups) only serve webfinger.
+            print("[✅] Valid entity (webfinger), Proceeding with detail extraction")
+            print("[-] No nodeinfo endpoint found, skipping domain details")
+            print("[-] Lets confirm Users existence")
+            fetch_user_details(username, domain)
         else:
             print("[⛔️] Not a fediverse entity")
     elif args.update:
