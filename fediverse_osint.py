@@ -143,7 +143,61 @@ def fetch_user_data(url, req_type):
     # TODO: either expand functionality or remove abstraction
     headers["Accept"] = req_type
     r = requests.get(url, timeout=2, headers=headers)
-    return r.json()
+    if r.status_code != 200:
+        return None
+    try:
+        return r.json()
+    except ValueError:
+        # Some platforms (e.g. WordPress) answer the webfinger-declared URL with
+        # an empty or non-JSON body but advertise the real JSON user endpoint via
+        # a Link header instead:
+        #   link: <https://TARGET/wp-json/wp/v2/users/1>; rel="alternate"; type="application/json"
+        alt_url = get_alternate_json_url(r)
+        if alt_url:
+            print("[✅] Alternate User Data here : " + alt_url)
+            r = requests.get(alt_url, timeout=2, headers=headers)
+            if r.status_code == 200:
+                try:
+                    return r.json()
+                except ValueError:
+                    return None
+        return None
+
+
+def get_alternate_json_url(r):
+    """Extract a rel="alternate" URL from a response's Link header.
+
+    Returns the alternate URL when the Link header advertises an alternate
+    representation (preferring application/json / application/activity+json
+    types, e.g. WordPress REST API user endpoints).
+    """
+    link_header = r.headers.get("Link")
+    if not link_header:
+        return None
+    candidates = []
+    for part in link_header.split(","):
+        m = re.search(r"<([^>]+)>", part)
+        if m and 'rel="alternate"' in part:
+            if 'type="application/json"' in part or 'type="application/activity+json"' in part:
+                return m.group(1)
+            candidates.append(m.group(1))
+    return candidates[0] if candidates else None
+
+
+def print_user_details(udata):
+    """Print extracted user details from a user data JSON response"""
+    print("[✅] ====== Details Start =======")
+    if "name" in udata:
+        print("[+] Name: " + udata["name"])
+    if "summary" in udata:
+        print("[+] Summary: " + str(udata["summary"]))
+    if "preferredUsername" in udata:
+        print("[+] Preferred Username: " + udata["preferredUsername"])
+    if "attachment" in udata:
+        for x in udata["attachment"]:
+            print(re.findall(r'https?://(?:[-\w.]|(?:%[\da-fA-F]{2}))+',
+                             x["value"]))
+    print("[✅] ====== Details End =======")
 
 
 def fetch_user_details(username, domain):
@@ -153,25 +207,25 @@ def fetch_user_details(username, domain):
                      headers=headers)
     x = json.loads(r.text)
     lnk = x["links"]
+    details_found = False
     for i in lnk:
         if i["rel"].__contains__("profile"):
             print("[✅] User Profile : " + i["href"])
+            if not details_found:
+                # The profile URL may itself advertise an alternate JSON user
+                # endpoint via a Link header (rel="alternate"; type="application/json"),
+                # e.g. WordPress REST API users endpoint.
+                udata = fetch_user_data(i["href"], "application/json")
+                if udata:
+                    details_found = True
+                    print_user_details(udata)
         if "type" in i and i["type"].__contains__("json"):
             print("[✅] User Data here : " + i["href"])
-            udata = fetch_user_data(i["href"], i["type"])
-            if udata:
-                print("[✅] ====== Details Start =======")
-                if "name" in udata:
-                    print("[+] Name: " + udata["name"])
-                if "summary" in udata:
-                    print("[+] Summary: " + str(udata["summary"]))
-                if "preferredUsername" in udata:
-                    print("[+] Preferred Username: " + udata["preferredUsername"])
-                if "attachment" in udata:
-                    for x in udata["attachment"]:
-                        print(re.findall(r'https?://(?:[-\w.]|(?:%[\da-fA-F]{2}))+',
-                                         x["value"]))
-                print("[✅] ====== Details End =======")
+            if not details_found:
+                udata = fetch_user_data(i["href"], i["type"])
+                if udata:
+                    details_found = True
+                    print_user_details(udata)
 
 
 def hunt_name(name_hunt):
