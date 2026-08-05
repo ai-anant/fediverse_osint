@@ -226,11 +226,46 @@ def huntfunc(i, name_hunt):
         return None
 
 
+def search_api(query, instance="mastodon.social"):
+    """Fast search via an instance's Mastodon API v2 search endpoint.
+
+    Results are instance specific: each instance only knows about accounts
+    it has seen, and account ids differ between instances.
+    """
+    url = "https://" + instance + "/api/v2/search"
+    params = {"q": query, "resolve": "false"}
+    try:
+        r = requests.get(url, params=params, headers=headers, timeout=10)
+    except requests.exceptions.RequestException as e:
+        print("[⛔] Search failed on " + instance + " : " + str(e))
+        return
+    if r.status_code != 200:
+        print("[⛔] Search failed on " + instance + " : HTTP " + str(r.status_code))
+        return
+    accounts = r.json().get("accounts", [])
+    if not accounts:
+        print("[-] No accounts found for query : " + query)
+        return
+    print("[✅] Accounts found on " + instance + " (results are instance specific)")
+    for account in accounts:
+        acct = account.get("acct", "?")
+        name = account.get("display_name") or account.get("username", "?")
+        followers = account.get("followers_count", "?")
+        url = account.get("url", "?")
+        print("[+] " + acct + " | " + name + " | followers: " + str(followers) + " | " + url)
+
+
 def main():
     """Main function for Fediverse OSINT Code"""
     parser = argparse.ArgumentParser()
     parser.add_argument("-i", "--input", help="URL to start with", required=False)
     parser.add_argument("-s", "--search", help="User Id to search across fediverse", required=False)
+    parser.add_argument("-a", "--api-search",
+                        help="Fast search via Mastodon API (instance specific results)",
+                        required=False)
+    parser.add_argument("--instance",
+                        help="Mastodon instance to search on (default: mastodon.social)",
+                        required=False, default="mastodon.social")
     parser.add_argument("-u", "--update", help="Update list of nodes from fediverse.party",
                         required=False,
                         action='store_true')
@@ -263,6 +298,9 @@ def main():
         name_hunt = args.search
         print("[-] Lets hunt for the username " + name_hunt)
         hunt_name(name_hunt)
+    elif args.api_search:
+        print("[-] Searching via API on " + args.instance + " for : " + args.api_search)
+        search_api(args.api_search, args.instance)
     else:
         parser.print_usage()
 

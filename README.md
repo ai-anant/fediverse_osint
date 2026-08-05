@@ -16,3 +16,21 @@ Future Scope:
 - [ ] Extract User profile details and URL's.
 - [ ] If url is verified on mastodon instances mark them as such
 and more...
+
+## Usage
+
+```bash
+# Check if a domain / user is part of the fediverse and extract details
+python fediverse_osint.py -i <url-or-@user@domain>
+
+# Hunt for a username across all known fediverse servers (slow, thorough)
+python fediverse_osint.py -s <username>
+
+# Fast search via an instance's Mastodon API v2 (results are instance specific)
+python fediverse_osint.py -a <query>
+python fediverse_osint.py -a <query> --instance infosec.exchange
+
+# Update the local list of known nodes (nodes.json) from fediverse.party
+python fediverse_osint.py -u          # only if older than 10 hours
+python fediverse_osint.py -u -f       # force update
+```
